@@ -1011,9 +1011,13 @@ static ssize_t uv__fs_try_copy_file_range(int in_fd, off_t* off,
     if (uv__is_cifs_or_smb(out_fd))
       errno = ENOSYS;  /* Use fallback. */
     break;
+  case EBADF:
   case ENOTSUP:
   case EXDEV:
-    /* ENOTSUP - it could work on another file system type.
+    /* EBADF - out_fd was opened with O_APPEND, which copy_file_range()
+     *         doesn't support. If the fd is really bad, the fallback
+     *         reports the same error.
+     * ENOTSUP - it could work on another file system type.
      * EXDEV - it will not work when in_fd and out_fd are not on the same
      *         mounted filesystem (pre Linux 5.3)
      */

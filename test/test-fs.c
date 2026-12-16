@@ -1477,6 +1477,65 @@ TEST_FS_IMPL(fs_sendfile_pipe) {
 }
 
 
+TEST_FS_IMPL(fs_sendfile_append) {
+  uv_fs_t req;
+  uv_buf_t iov;
+  char buf[16];
+  int in_fd;
+  int out_fd;
+  int r;
+
+  unlink("test_file");
+  unlink("test_file2");
+
+  in_fd = uv_fs_open(NULL, &req, "test_file", UV_FS_O_RDWR | UV_FS_O_CREAT,
+                     S_IWUSR | S_IRUSR, NULL);
+  ASSERT_GE(in_fd, 0);
+  uv_fs_req_cleanup(&req);
+  iov = uv_buf_init("hello", 5);
+  ASSERT_EQ(5, uv_fs_write(NULL, &req, in_fd, &iov, 1, 0, NULL));
+  uv_fs_req_cleanup(&req);
+
+  out_fd = uv_fs_open(NULL, &req, "test_file2",
+                      UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND,
+                      S_IWUSR | S_IRUSR, NULL);
+  ASSERT_GE(out_fd, 0);
+  uv_fs_req_cleanup(&req);
+  iov = uv_buf_init("ab", 2);
+  ASSERT_EQ(2, uv_fs_write(NULL, &req, out_fd, &iov, 1, -1, NULL));
+  uv_fs_req_cleanup(&req);
+
+  /* On Linux, copy_file_range() fails with EBADF when the output file was
+   * opened with O_APPEND. uv_fs_sendfile() should fall back to read/write.
+   */
+  r = uv_fs_sendfile(NULL, &req, out_fd, in_fd, 0, 5, NULL);
+  ASSERT_EQ(5, r);
+  uv_fs_req_cleanup(&req);
+
+  ASSERT_OK(uv_fs_close(NULL, &req, out_fd, NULL));
+  uv_fs_req_cleanup(&req);
+  ASSERT_OK(uv_fs_close(NULL, &req, in_fd, NULL));
+  uv_fs_req_cleanup(&req);
+
+  out_fd = uv_fs_open(NULL, &req, "test_file2", UV_FS_O_RDONLY, 0, NULL);
+  ASSERT_GE(out_fd, 0);
+  uv_fs_req_cleanup(&req);
+  memset(buf, 0, sizeof(buf));
+  iov = uv_buf_init(buf, sizeof(buf));
+  ASSERT_EQ(7, uv_fs_read(NULL, &req, out_fd, &iov, 1, 0, NULL));
+  uv_fs_req_cleanup(&req);
+  ASSERT_MEM_EQ("abhello", buf, 7);
+  ASSERT_OK(uv_fs_close(NULL, &req, out_fd, NULL));
+  uv_fs_req_cleanup(&req);
+
+  unlink("test_file");
+  unlink("test_file2");
+
+  MAKE_VALGRIND_HAPPY(uv_default_loop());
+  return 0;
+}
+
+
 TEST_FS_IMPL(fs_mkdtemp) {
   int r;
   const char* path_template = "test_dir_XXXXXX";
